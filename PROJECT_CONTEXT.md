@@ -117,6 +117,11 @@ npm run build
 
 ## 6. Registro de Cambios (Changelog)
 
+### [2026-11-27] — Versión 1.2.0: Migración de Login y BD a Supabase
+- **Eliminado**: Sistema propio de login SQL/JWT (`database.py`, `models.py`, `auth.py`, `docker-compose.yml` y rutas `/api/auth/*` y `/api/projects` del backend FastAPI).
+- **Añadido**: `src/lib/supabase.ts` y `supabase_schema.sql` en el frontend para autenticación (`Supabase Auth`) y persistencia de `video_projects` con Row Level Security (RLS) en Supabase.
+- **Actualizado**: `mono-studio-backend` simplificado a servidor stateless de agregación de APIs (YouTube Data v3, Suggest, Reddit, Hacker News, Wikipedia).
+
 ### [2026-11-27] — Versión 1.1.1: Refinamiento Visual Minimalista y Bordes Semi-Redondeados
 - **Actualizado**: `src/index.css` incorporando tokens `--radius-sm` (`6px`), `--radius-md` (`10px`) y `--radius-lg` (`14px`), mayor aire entre secciones, bordes más suaves (`#eaeaea` / `#222222`), navegación tipo segmento y desenfoque sutil en modales/drawers.
 - **Actualizado**: `src/components/AuthScreen.tsx`, `src/components/WorkflowBoard.tsx` y `src/App.tsx` para aplicar bordes semi-redondeados consistentes en tarjetas, alertas, checklists y notificaciones.
