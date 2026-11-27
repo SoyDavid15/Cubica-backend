@@ -1,0 +1,151 @@
+# MONO STUDIO — Contexto del Proyecto y Registro de Cambios
+
+> Este documento sirve como **contexto técnico y bitácora de cambios** para desarrolladores y asistentes de IA que trabajen en este repositorio.
+
+---
+
+## 1. Visión General
+
+**MONO STUDIO** es una aplicación web minimalista en blanco y negro diseñada para asistir en el flujo completo de creación de videos para YouTube:
+1. **Explorador de Nichos**: Descubrimiento de categorías con tracción en YouTube (`chart=mostPopular`) cruzado con tendencias en vivo de Wikipedia.
+2. **Temas Populares & Outliers**: Búsqueda por nicho que calcula el **Outlier Score** (`vistas / suscriptores`) y **vistas/día** en YouTube, combinado con **YouTube Autocomplete**, **Reddit** y **Hacker News**.
+3. **Flujo de Creación (Pipeline)**: Tablero Kanban (`Idea` → `Investigación` → `Guion` → `Grabación / Ed.` → `Publicado`) con estudio lateral (fórmulas de títulos CTR, concepto de miniatura, guion con contador de palabras/duración estimada y checklist de publicación).
+4. **Autenticación y Persistencia por Usuario**: Registro/login con JWT y base de datos **PostgreSQL**.
+
+---
+
+## 2. Stack Tecnológico
+
+- **Frontend**: React 19 / TypeScript, Vite, `lucide-react`, CSS puro con variables (`src/index.css`) en estética estrictamente monocromática (tema Claro/Papel y Oscuro/Obsidiana).
+- **Backend principal**: Python 3.13 + **FastAPI** (`backend/`), `uvicorn`, `httpx` (asíncrono), `SQLAlchemy` + `psycopg[binary]` (PostgreSQL), `bcrypt` + `PyJWT` (autenticación).
+- **Backend legado (alternativo)**: Node.js + Express (`server/`), mantenido inicialmente antes de migrar a FastAPI.
+- **Base de datos**: PostgreSQL 16 (local vía `docker-compose.yml` o en la nube vía `DATABASE_URL`).
+
+---
+
+## 3. Estructura de Archivos
+
+```text
+├── index.html                        # Punto de entrada HTML (fuentes Inter & JetBrains Mono)
+├── package.json                      # Scripts npm ("dev" corre FastAPI + Vite en paralelo)
+├── tsconfig.json                     # Configuración TypeScript (src y server)
+├── vite.config.ts                    # Proxy /api -> http://localhost:3001
+├── docker-compose.yml                # Servicio PostgreSQL 16 local (puerto 5432)
+├── .env.example                      # Variables de entorno requeridas/opcionales
+├── PROJECT_CONTEXT.md                # Este archivo (contexto + changelog)
+│
+├── backend/                          # Backend activo en Python (FastAPI)
+│   ├── requirements.txt              # Dependencias Python (FastAPI, SQLAlchemy, psycopg, bcrypt, PyJWT, httpx)
+│   ├── main.py                       # App FastAPI, CORS, lifespan (create_all) y rutas /api/*
+│   ├── database.py                   # Engine SQLAlchemy, normalización de DATABASE_URL y get_db()
+│   ├── models.py                     # Modelos ORM: User y VideoProjectDB
+│   ├── auth.py                       # Hash bcrypt, creación/validación JWT y get_current_user()
+│   └── services/
+│       ├── youtube.py                # YouTube Data API v3 + cálculo de Outlier Score + fallback Demo
+│       └── external_apis.py          # YouTube Suggest, Reddit JSON, Hacker News Algolia, Wikipedia Pageviews
+│
+├── src/                              # Frontend React + TypeScript
+│   ├── main.tsx                      # Montaje de React
+│   ├── vite-env.d.ts                 # Tipos de cliente Vite
+│   ├── types.ts                      # Interfaces compartidas (AuthUser, NicheSummary, VideoOutlier, VideoProject, etc.)
+│   ├── index.css                     # Sistema de diseño B&W (Light/Dark)
+│   ├── App.tsx                       # Estado global, sesión JWT, navegación y sincronización con /api/projects
+│   └── components/
+│       ├── AuthScreen.tsx            # Login / Registro B&W
+│       ├── NicheExplorer.tsx         # Vista de Nichos + Pulso Wikipedia
+│       ├── TopicFinder.tsx           # Vista de Outliers + Autocomplete + Reddit + Hacker News
+│       ├── WorkflowBoard.tsx         # Tablero Kanban + Studio Drawer de guion/miniatura
+│       └── SettingsModal.tsx         # Modal para configurar YouTube API Key, región e idioma
+│
+└── server/                           # Backend inicial en Node/Express (reemplazado por backend/ FastAPI)
+    ├── index.ts
+    └── services/
+        ├── youtube.ts
+        └── externalApis.ts
+```
+
+---
+
+## 4. Base de Datos y Endpoints API
+
+### Tablas PostgreSQL (`backend/models.py`)
+- **`users`**: `id`, `name`, `email` (unique), `hashed_password`, `created_at`.
+- **`video_projects`**: `id` (string PK), `user_id` (FK -> `users.id`, `ON DELETE CASCADE`), `title`, `niche`, `stage`, `source_label`, `source_url`, `hook`, `script_body`, `thumbnail_concept`, `thumbnail_text`, `checklist_json`, `created_at`, `updated_at`.
+
+### Endpoints (`backend/main.py`)
+- `GET /api/health` — Estado del servidor FastAPI, conexión a PostgreSQL (`dbConnected`) y APIs activas.
+- `POST /api/auth/register` — Registro de usuario; devuelve `{ token, user }`.
+- `POST /api/auth/login` — Inicio de sesión; devuelve `{ token, user }`.
+- `GET /api/auth/me` — Usuario autenticado actual (requiere `Authorization: Bearer <token>`).
+- `GET /api/projects` — Lista proyectos del usuario autenticado.
+- `POST /api/projects` — Crea un proyecto en PostgreSQL.
+- `PUT /api/projects/{project_id}` — Actualiza proyecto del usuario.
+- `DELETE /api/projects/{project_id}` — Elimina proyecto del usuario.
+- `GET /api/niches?region=ES&lang=es` — Nichos populares en YouTube (o Demo sin API Key) + Wikipedia Trending.
+- `GET /api/topics?q=...&region=ES&lang=es&order=viewCount` — Videos Outliers + YouTube Suggest + Reddit + Hacker News.
+- `POST /api/test-youtube-key` — Verifica validez de una YouTube Data API v3 Key.
+
+*(Nota: Las rutas de YouTube aceptan la clave vía header `x-youtube-api-key` desde el frontend o `YOUTUBE_API_KEY` en `.env`.)*
+
+---
+
+## 5. Variables de Entorno y Ejecución
+
+Variables en `.env` (ver `.env.example`):
+- `DATABASE_URL`: Cadena de conexión PostgreSQL (por defecto `postgresql+psycopg://postgres:postgres@localhost:5432/mono_studio`).
+- `JWT_SECRET`: Secreto para firmar tokens JWT (`HS256`).
+- `JWT_EXPIRE_HOURS`: Duración del token en horas (por defecto `168`).
+- `YOUTUBE_API_KEY`: Opcional; también configurable desde la UI en **APIs**.
+- `PORT`: Puerto del backend (`3001`).
+
+Comandos clave:
+```bash
+# 1. Instalar dependencias Python (si se actualizó requirements.txt)
+backend\.venv\Scripts\pip.exe install -r backend\requirements.txt
+
+# 2. Levantar PostgreSQL local con Docker (opcional)
+docker compose up -d
+
+# 3. Ejecutar Backend FastAPI (3001) + Frontend Vite (5173)
+npm run dev
+
+# 4. Compilar frontend para producción
+npm run build
+```
+
+---
+
+## 6. Registro de Cambios (Changelog)
+
+### [2026-11-27] — Versión 1.1.1: Refinamiento Visual Minimalista y Bordes Semi-Redondeados
+- **Actualizado**: `src/index.css` incorporando tokens `--radius-sm` (`6px`), `--radius-md` (`10px`) y `--radius-lg` (`14px`), mayor aire entre secciones, bordes más suaves (`#eaeaea` / `#222222`), navegación tipo segmento y desenfoque sutil en modales/drawers.
+- **Actualizado**: `src/components/AuthScreen.tsx`, `src/components/WorkflowBoard.tsx` y `src/App.tsx` para aplicar bordes semi-redondeados consistentes en tarjetas, alertas, checklists y notificaciones.
+
+### [2026-11-27] — Versión 1.1.0: Autenticación y Persistencia en PostgreSQL
+- **Añadido**: `backend/database.py` con SQLAlchemy y normalización automática de `DATABASE_URL` para `psycopg` (PostgreSQL).
+- **Añadido**: `backend/models.py` con tablas `users` y `video_projects`.
+- **Añadido**: `backend/auth.py` con hashing `bcrypt`, tokens JWT (`PyJWT`) y dependencia `get_current_user`.
+- **Añadido**: `docker-compose.yml` con PostgreSQL 16 Alpine para desarrollo local.
+- **Actualizado**: `backend/main.py` con `lifespan` para crear tablas, endpoints `/api/auth/*`, CRUD `/api/projects` y verificación `dbConnected` en `/api/health`.
+- **Actualizado**: `backend/requirements.txt` incorporando `sqlalchemy`, `psycopg[binary]`, `bcrypt` y `PyJWT`.
+- **Añadido**: `src/components/AuthScreen.tsx` con interfaz de login/registro minimalista en blanco y negro.
+- **Actualizado**: `src/types.ts` y `src/App.tsx` para manejar sesión JWT en `localStorage` (`mono_yt_token_v1`), cerrar sesión y sincronizar proyectos con PostgreSQL en lugar de solo `localStorage`.
+
+### [2026-11-27] — Versión 1.0.1: Migración de Backend a Python (FastAPI)
+- **Añadido**: Carpeta `backend/` con `main.py`, `services/youtube.py`, `services/external_apis.py`, `requirements.txt` y entorno virtual `backend/.venv`.
+- **Actualizado**: `package.json` para que `npm run server` y `npm run dev` ejecuten `uvicorn` (`backend/main.py`) en el puerto `3001` (manteniendo `server:node` como respaldo).
+- **Verificado**: Endpoints `/api/health`, `/api/niches` y `/api/topics` validados mediante `TestClient` de FastAPI.
+
+### [2026-11-27] — Versión 1.0.0: Creación Inicial de MONO STUDIO
+- **Añadido**: Proyecto Vite + React + TypeScript (`package.json`, `tsconfig.json`, `vite.config.ts`, `index.html`).
+- **Añadido**: Sistema de diseño monocromático en `src/index.css` con soporte para modo claro y oscuro en B&W.
+- **Añadido**: Componentes principales `NicheExplorer.tsx`, `TopicFinder.tsx`, `WorkflowBoard.tsx`, `SettingsModal.tsx` y `App.tsx`.
+- **Añadido**: Primer backend agregador en Node/Express (`server/`) con soporte para YouTube Data API v3, YouTube Suggest, Reddit, Hacker News y Wikipedia.
+
+---
+
+## 7. Notas para Futuras IAs / Desarrolladores
+
+1. **Mantener la estética**: Cualquier nuevo componente debe respetar estrictamente la paleta blanco/negro (`var(--bg)`, `var(--fg)`, `var(--border)`, `var(--invert-bg)`), bordes de `1px` y tipografía `Inter` / `JetBrains Mono` sin colores saturados ni sombras difuminadas.
+2. **Backend activo**: El backend oficial del proyecto es `backend/` (FastAPI). La carpeta `server/` es legado de la v1.0.0 y no se ejecuta con `npm run dev`.
+3. **Actualización de este archivo**: Cada vez que se agreguen endpoints, tablas, variables de entorno o componentes nuevos, actualizar las secciones correspondientes y añadir una entrada en la sección **6. Registro de Cambios**.
