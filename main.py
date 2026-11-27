@@ -24,7 +24,7 @@ load_dotenv()
 
 app = FastAPI(
     title="MONO Studio API",
-    description="Backend FastAPI para descubrimiento de nichos y temas virales en YouTube.",
+    description="Backend FastAPI stateless para descubrimiento de nichos y temas virales en YouTube. La autenticación y persistencia viven en Supabase.",
     version="1.2.0",
 )
 
@@ -59,7 +59,8 @@ async def health():
     return {
         "ok": True,
         "backend": "fastapi",
-        "auth": "supabase-client",
+        "auth": "supabase-auth",
+        "database": "supabase",
         "hasEnvYouTubeKey": bool((os.getenv("YOUTUBE_API_KEY") or "").strip()),
         "apis": [
             "youtube-data-v3",

@@ -117,6 +117,10 @@ npm run build
 
 ## 6. Registro de Cambios (Changelog)
 
+### [2026-11-27] — Versión 1.2.1: Push a main y alineación con versión verificada
+- **Actualizado**: `main.py` — `/api/health` alineado con la versión verificada del proyecto raíz (`auth: supabase-auth` y campo `database: supabase`).
+- **Push**: Commits de eliminación de SQL-auth y sincronización subidos a `origin/main` (dispara deploy automático de Azure App Service "Cubica" vía workflow `main_cubica.yml`).
+
 ### [2026-11-27] — Versión 1.2.0: Migración de Login y BD a Supabase
 - **Eliminado**: Sistema propio de login SQL/JWT (`database.py`, `models.py`, `auth.py`, `docker-compose.yml` y rutas `/api/auth/*` y `/api/projects` del backend FastAPI).
 - **Añadido**: `src/lib/supabase.ts` y `supabase_schema.sql` en el frontend para autenticación (`Supabase Auth`) y persistencia de `video_projects` con Row Level Security (RLS) en Supabase.
