@@ -6,8 +6,9 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from services.ai_providers import analyze_search_results
 from services.external_apis import (
     fetch_hacker_news_topics,
     fetch_reddit_topics,
@@ -24,8 +25,8 @@ load_dotenv()
 
 app = FastAPI(
     title="MONO Studio API",
-    description="Backend FastAPI stateless para descubrimiento de nichos y temas virales en YouTube. La autenticación y persistencia viven en Supabase.",
-    version="1.2.0",
+    description="Backend FastAPI stateless para descubrimiento de nichos y temas virales en YouTube (YouTube + Reddit + HN + Wikipedia + modelos de IA). La autenticación y persistencia viven en Supabase.",
+    version="1.4.0",
 )
 
 cors_origins_raw = os.getenv("CORS_ORIGINS", "*").strip()
@@ -54,6 +55,19 @@ class TestKeyRequest(BaseModel):
     apiKey: str = ""
 
 
+AiProviderLiteral = Literal["openai", "anthropic", "gemini", "deepseek", "groq"]
+
+
+class AiAnalysisRequest(BaseModel):
+    query: str = Field(..., min_length=1, max_length=200)
+    provider: AiProviderLiteral = "openai"
+    apiKey: str = ""
+    model: str = Field(default="", max_length=100)
+    lang: str = "es"
+    region: str = "ES"
+    results: dict = Field(default_factory=dict)
+
+
 @app.get("/api/health")
 async def health():
     return {
@@ -68,6 +82,7 @@ async def health():
             "reddit",
             "hacker-news",
             "wikipedia",
+            "ai-analysis",
         ],
     }
 
@@ -84,6 +99,53 @@ async def get_niches(
         fetch_wikipedia_trending(lang.lower()),
     )
     return {**yt_data, "wikiTrending": wiki_trending}
+
+
+@app.post("/api/ai-analysis")
+async def ai_analysis(payload: AiAnalysisRequest):
+    """Analiza los resultados reales de una búsqueda y propone sobre qué hablar.
+
+    El frontend envía los resultados ya obtenidos (outliers de YouTube, Reddit,
+    Hacker News y sugerencias). La clave del proveedor llega desde el frontend
+    (guardada por el usuario en Supabase); el backend es stateless y no la
+    persiste. El campo `model` permite elegir la versión del modelo del
+    proveedor y `lang` fuerza el idioma de la respuesta.
+    """
+    query = payload.query.strip()
+    if not query:
+        raise HTTPException(status_code=400, detail='El campo "query" es obligatorio.')
+
+    api_key = payload.apiKey.strip()
+    if not api_key:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Configura tu clave de IA ({payload.provider}) en Ajustes → Modelos de IA.",
+        )
+
+    try:
+        analysis, model = await analyze_search_results(
+            payload.provider,
+            api_key,
+            payload.model,
+            query,
+            payload.region.upper(),
+            payload.lang.lower(),
+            payload.results,
+        )
+        return {
+            "query": query,
+            "provider": payload.provider,
+            "model": model,
+            "lang": payload.lang.lower(),
+            **analysis,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=502,
+            detail=f"Error inesperado analizando resultados con IA: {exc}",
+        )
 
 
 @app.get("/api/topics")

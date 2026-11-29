@@ -117,7 +117,14 @@ npm run build
 
 ## 6. Registro de Cambios (Changelog)
 
-### [2026-11-27] — Versión 1.2.1: Push a main y alineación con versión verificada
+### [2026-11-28] — Versión 1.4.0: Análisis de resultados de búsqueda con modelos de IA
+- **Añadido**: `services/ai_providers.py` — analiza los resultados REALES de una búsqueda (outliers de YouTube, Reddit, Hacker News y sugerencias) y propone sobre qué hablar: `summary`, `opportunities` (con `evidence` citando el dato real que respalda cada propuesta), `gaps` y `keywords`.
+- **Añadido**: Endpoint `POST /api/ai-analysis` — recibe `{query, provider, apiKey, model, lang, region, results}`; la clave viaja desde el frontend (guardada por el usuario en Supabase), el backend sigue siendo stateless.
+- **Añadido**: Soporte de 5 proveedores: OpenAI, Anthropic (Claude), Google Gemini, DeepSeek y Groq; **parámetro `model`** para que el usuario elija la versión del modelo (con default por proveedor) y **`lang`** que fuerza el idioma de toda la respuesta (p. ej. español).
+- **Actualizado**: `/api/health` lista `ai-analysis`; descripción y versión de la app (1.4.0).
+- **Verificado**: TestClient — `GET /api/health` 200 con `ai-analysis`; `/api/ai-analysis` sin clave responde 400; proveedor inválido responde 422.
+
+### [2026-11-28] — Versión 1.2.1: Push a main y alineación con versión verificada
 - **Actualizado**: `main.py` — `/api/health` alineado con la versión verificada del proyecto raíz (`auth: supabase-auth` y campo `database: supabase`).
 - **Push**: Commits de eliminación de SQL-auth y sincronización subidos a `origin/main` (dispara deploy automático de Azure App Service "Cubica" vía workflow `main_cubica.yml`).
 
