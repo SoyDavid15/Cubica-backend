@@ -117,6 +117,10 @@ npm run build
 
 ## 6. Registro de Cambios (Changelog)
 
+### [2026-11-29] — Versión 1.4.1: Modelos de IA actualizados a los más recientes
+- **Actualizado**: `services/ai_providers.py` — `DEFAULT_MODELS` con los modelos más recientes (nov 2026): OpenAI `gpt-6.2-sol` (serie GPT-6), Anthropic `claude-sonnet-5-5` (generación Claude 5.5), Google `gemini-4-hydrogen` (Gemini 4; `gemini-2.0-flash` ya está apagado y 2.5 se redirige desde el 1-dic-2026), DeepSeek `deepseek-flash` (V4.1; `deepseek-chat` renombrado) y Groq `openai/gpt-oss-120b`.
+- **Nota**: El frontend envía siempre un modelo válido de su catálogo (`src/lib/aiModels.ts`); estos defaults son respaldo si llega vacío o desconocido.
+
 ### [2026-11-28] — Versión 1.4.0: Análisis de resultados de búsqueda con modelos de IA
 - **Añadido**: `services/ai_providers.py` — analiza los resultados REALES de una búsqueda (outliers de YouTube, Reddit, Hacker News y sugerencias) y propone sobre qué hablar: `summary`, `opportunities` (con `evidence` citando el dato real que respalda cada propuesta), `gaps` y `keywords`.
 - **Añadido**: Endpoint `POST /api/ai-analysis` — recibe `{query, provider, apiKey, model, lang, region, results}`; la clave viaja desde el frontend (guardada por el usuario en Supabase), el backend sigue siendo stateless.

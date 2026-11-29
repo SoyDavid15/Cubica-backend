@@ -19,12 +19,16 @@ import httpx
 
 TIMEOUT_SECONDS = 90.0
 
+# Modelos por defecto (noviembre 2026): serie GPT-6 de OpenAI, Claude 5.5 de
+# Anthropic, Gemini 4 de Google, DeepSeek V4 y GPT-OSS/Llama en Groq.
+# El frontend siempre envía un modelo válido de su catálogo (src/lib/aiModels.ts);
+# estos defaults son el respaldo si llega un modelo vacío o desconocido.
 DEFAULT_MODELS = {
-    "openai": "gpt-4o-mini",
-    "anthropic": "claude-haiku-4-5",
-    "gemini": "gemini-2.0-flash",
-    "deepseek": "deepseek-chat",
-    "groq": "llama-3.3-70b-versatile",
+    "openai": "gpt-6.2-sol",
+    "anthropic": "claude-sonnet-5-5",
+    "gemini": "gemini-4-hydrogen",
+    "deepseek": "deepseek-flash",
+    "groq": "openai/gpt-oss-120b",
 }
 
 LANG_NAMES = {
