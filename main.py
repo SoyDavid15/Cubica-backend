@@ -17,6 +17,7 @@ from services.external_apis import (
 )
 from services.youtube import (
     get_channel_context,
+    get_my_channel_context,
     get_youtube_trending_niches,
     search_youtube_niche_topics,
     verify_youtube_api_key,
@@ -27,7 +28,7 @@ load_dotenv()
 app = FastAPI(
     title="MONO Studio API",
     description="Backend FastAPI stateless para descubrimiento de nichos y temas virales en YouTube (YouTube + Reddit + HN + Wikipedia + modelos de IA). La autenticación y persistencia viven en Supabase.",
-    version="1.8.0",
+    version="1.10.1",
 )
 
 cors_origins_raw = os.getenv("CORS_ORIGINS", "*").strip()
@@ -71,6 +72,11 @@ class AiAnalysisRequest(BaseModel):
     channelContext: dict | None = None
 
 
+class AiChatHistoryMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=4000)
+
+
 class AiIntentRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=500)
     provider: AiProviderLiteral = "openai"
@@ -79,11 +85,18 @@ class AiIntentRequest(BaseModel):
     lang: str = "es"
     region: str = "ES"
     channelContext: dict | None = None
+    history: list[AiChatHistoryMessage] = Field(default_factory=list, max_length=12)
+    forceResearch: bool = False
 
 
 class ChannelContextRequest(BaseModel):
     channel: str = Field(..., min_length=1, max_length=300)
     apiKey: str = ""
+
+
+class MyChannelContextRequest(BaseModel):
+    accessToken: str = Field(..., min_length=1, max_length=4096)
+    channelId: str | None = Field(default=None, max_length=100)
 
 
 @app.get("/api/health")
@@ -103,6 +116,7 @@ async def health():
             "ai-analysis",
             "ai-intent",
             "channel-context",
+            "connected-channel-context",
         ],
     }
 
@@ -111,8 +125,8 @@ async def health():
 async def channel_context(payload: ChannelContextRequest):
     """Analiza un canal de YouTube (URL, @handle o ID) y devuelve contexto de contenido.
 
-    El campo `about` sintetiza descripción + títulos recientes; el asistente
-    conversacional lo usa para dar sugerencias alineadas con el canal.
+    El campo `about` contiene agregados y evidencia de todos los metadatos públicos
+    obtenidos. La cobertura y las métricas no disponibles se declaran explícitamente.
     """
     api_key = (payload.apiKey or "").strip() or (os.getenv("YOUTUBE_API_KEY") or "").strip()
     if not api_key:
@@ -124,6 +138,22 @@ async def channel_context(payload: ChannelContextRequest):
     result = await get_channel_context(payload.channel.strip(), api_key)
     if result.get("error"):
         raise HTTPException(status_code=404, detail=result["error"])
+    return result
+
+
+@app.post("/api/youtube/my-channel-context")
+async def my_channel_context(payload: MyChannelContextRequest):
+    """Conecta el canal propio mediante OAuth sin requerir una API key."""
+    access_token = payload.accessToken.strip()
+    if not access_token:
+        raise HTTPException(
+            status_code=400, detail="El access token de Google es obligatorio."
+        )
+    result = await get_my_channel_context(access_token, payload.channelId)
+    if result.get("error"):
+        raise HTTPException(
+            status_code=result.get("statusCode", 400), detail=result["error"]
+        )
     return result
 
 
@@ -192,7 +222,7 @@ async def ai_analysis(payload: AiAnalysisRequest):
 
 @app.post("/api/ai-intent")
 async def ai_intent(payload: AiIntentRequest):
-    """Interpreta el mensaje conversacional del creador y genera consultas cortas para YouTube."""
+    """Responde una conversación general o prepara una investigación de oportunidades."""
     message = payload.message.strip()
     if not message:
         raise HTTPException(status_code=400, detail='El campo "message" es obligatorio.')
@@ -213,6 +243,8 @@ async def ai_intent(payload: AiIntentRequest):
             payload.region.upper(),
             payload.lang.lower(),
             payload.channelContext,
+            [item.model_dump() for item in payload.history],
+            payload.forceResearch,
         )
         return {
             "provider": payload.provider,

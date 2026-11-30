@@ -6,116 +6,71 @@
 
 ## 1. Visión General
 
-**MONO STUDIO** es una aplicación web minimalista en blanco y negro diseñada para asistir en el flujo completo de creación de videos para YouTube:
-1. **Explorador de Nichos**: Descubrimiento de categorías con tracción en YouTube (`chart=mostPopular`) cruzado con tendencias en vivo de Wikipedia.
-2. **Temas Populares & Outliers**: Búsqueda por nicho que calcula el **Outlier Score** (`vistas / suscriptores`) y **vistas/día** en YouTube, combinado con **YouTube Autocomplete**, **Reddit** y **Hacker News**.
-3. **Flujo de Creación (Pipeline)**: Tablero Kanban (`Idea` → `Investigación` → `Guion` → `Grabación / Ed.` → `Publicado`) con estudio lateral (fórmulas de títulos CTR, concepto de miniatura, guion con contador de palabras/duración estimada y checklist de publicación).
-4. **Autenticación y Persistencia por Usuario**: Registro/login con JWT y base de datos **PostgreSQL**.
-
----
+Este repositorio contiene el backend stateless de MONO STUDIO. FastAPI agrega señales de YouTube, Reddit, Hacker News y Wikipedia, analiza resultados con proveedores de IA y prepara contexto factual del canal. La autenticación y la persistencia de usuarios/proyectos viven en Supabase y el frontend; este servicio no tiene base de datos propia ni guarda claves o tokens enviados en las solicitudes.
 
 ## 2. Stack Tecnológico
 
-- **Frontend**: React 19 / TypeScript, Vite, `lucide-react`, CSS puro con variables (`src/index.css`) en estética estrictamente monocromática (tema Claro/Papel y Oscuro/Obsidiana).
-- **Backend principal**: Python 3.13 + **FastAPI** (`backend/`), `uvicorn`, `httpx` (asíncrono), `SQLAlchemy` + `psycopg[binary]` (PostgreSQL), `bcrypt` + `PyJWT` (autenticación).
-- **Backend legado (alternativo)**: Node.js + Express (`server/`), mantenido inicialmente antes de migrar a FastAPI.
-- **Base de datos**: PostgreSQL 16 (local vía `docker-compose.yml` o en la nube vía `DATABASE_URL`).
-
----
+- Python 3.13+, FastAPI, Pydantic, `httpx` asíncrono y `python-dotenv`.
+- YouTube Data API v3 para videos, metadatos de canal, comentarios públicos y subtítulos OAuth cuando YouTube los autoriza.
+- Proveedores de IA: OpenAI-compatible (OpenAI, DeepSeek, Groq, NVIDIA NIM), Anthropic y Gemini.
+- Despliegue Docker/Azure App Service. Un push a `main` inicia el workflow `main_cubica.yml` y despliega a Azure `Cubica` Production.
 
 ## 3. Estructura de Archivos
 
 ```text
-├── index.html                        # Punto de entrada HTML (fuentes Inter & JetBrains Mono)
-├── package.json                      # Scripts npm ("dev" corre FastAPI + Vite en paralelo)
-├── tsconfig.json                     # Configuración TypeScript (src y server)
-├── vite.config.ts                    # Proxy /api -> http://localhost:3001
-├── docker-compose.yml                # Servicio PostgreSQL 16 local (puerto 5432)
-├── .env.example                      # Variables de entorno requeridas/opcionales
-├── PROJECT_CONTEXT.md                # Este archivo (contexto + changelog)
-│
-├── backend/                          # Backend activo en Python (FastAPI)
-│   ├── requirements.txt              # Dependencias Python (FastAPI, SQLAlchemy, psycopg, bcrypt, PyJWT, httpx)
-│   ├── main.py                       # App FastAPI, CORS, lifespan (create_all) y rutas /api/*
-│   ├── database.py                   # Engine SQLAlchemy, normalización de DATABASE_URL y get_db()
-│   ├── models.py                     # Modelos ORM: User y VideoProjectDB
-│   ├── auth.py                       # Hash bcrypt, creación/validación JWT y get_current_user()
-│   └── services/
-│       ├── youtube.py                # YouTube Data API v3 + cálculo de Outlier Score + fallback Demo
-│       └── external_apis.py          # YouTube Suggest, Reddit JSON, Hacker News Algolia, Wikipedia Pageviews
-│
-├── src/                              # Frontend React + TypeScript
-│   ├── main.tsx                      # Montaje de React
-│   ├── vite-env.d.ts                 # Tipos de cliente Vite
-│   ├── types.ts                      # Interfaces compartidas (AuthUser, NicheSummary, VideoOutlier, VideoProject, etc.)
-│   ├── index.css                     # Sistema de diseño B&W (Light/Dark)
-│   ├── App.tsx                       # Estado global, sesión JWT, navegación y sincronización con /api/projects
-│   └── components/
-│       ├── AuthScreen.tsx            # Login / Registro B&W
-│       ├── NicheExplorer.tsx         # Vista de Nichos + Pulso Wikipedia
-│       ├── TopicFinder.tsx           # Vista de Outliers + Autocomplete + Reddit + Hacker News
-│       ├── WorkflowBoard.tsx         # Tablero Kanban + Studio Drawer de guion/miniatura
-│       └── SettingsModal.tsx         # Modal para configurar YouTube API Key, región e idioma
-│
-└── server/                           # Backend inicial en Node/Express (reemplazado por backend/ FastAPI)
-    ├── index.ts
-    └── services/
-        ├── youtube.ts
-        └── externalApis.ts
+├── main.py                       # FastAPI, validación de solicitudes y endpoints /api/*
+├── requirements.txt              # Dependencias del servicio
+├── services/
+│   ├── ai_providers.py            # Prompts, grounding, análisis, anti-repetición y proveedores IA
+│   ├── external_apis.py           # Reddit, Hacker News, Wikipedia y YouTube Suggest
+│   └── youtube.py                 # YouTube Data API v3 y análisis de canal
+├── tests/
+│   ├── test_ai_providers.py       # Prompts, rutas IA y filtro de ideas repetidas
+│   └── test_channel_context.py    # OAuth, cobertura, comentarios y subtítulos
+├── Dockerfile
+├── .env.example
+└── .github/workflows/main_cubica.yml
 ```
 
----
+## 4. Endpoints API
 
-## 4. Base de Datos y Endpoints API
+- `GET /api/health` — estado y servicios disponibles.
+- `GET /api/niches?region=ES&lang=es` — nichos populares de YouTube y tendencias de Wikipedia.
+- `GET /api/topics?q=...&region=ES&lang=es&order=viewCount` — outliers, sugerencias de YouTube, Reddit y Hacker News.
+- `POST /api/ai-intent` — responde preguntas conversacionales o crea consultas de investigación; las solicitudes claras de ideas se fuerzan a modo investigación.
+- `POST /api/ai-analysis` — analiza resultados reales, grounding del canal y exclusión de temas ya publicados.
+- `POST /api/channel-context` — metadatos públicos completos recuperables y muestra limitada de comentarios del canal indicado.
+- `POST /api/youtube/my-channel-context` — análisis del canal OAuth, comentarios y hasta 20 videos con intentos de recuperar subtítulos.
+- `POST /api/test-youtube-key` — valida una clave de YouTube Data API v3.
 
-### Tablas PostgreSQL (`backend/models.py`)
-- **`users`**: `id`, `name`, `email` (unique), `hashed_password`, `created_at`.
-- **`video_projects`**: `id` (string PK), `user_id` (FK -> `users.id`, `ON DELETE CASCADE`), `title`, `niche`, `stage`, `source_label`, `source_url`, `hook`, `script_body`, `thumbnail_concept`, `thumbnail_text`, `checklist_json`, `created_at`, `updated_at`.
-
-### Endpoints (`backend/main.py`)
-- `GET /api/health` — Estado del servidor FastAPI, conexión a PostgreSQL (`dbConnected`) y APIs activas.
-- `POST /api/auth/register` — Registro de usuario; devuelve `{ token, user }`.
-- `POST /api/auth/login` — Inicio de sesión; devuelve `{ token, user }`.
-- `GET /api/auth/me` — Usuario autenticado actual (requiere `Authorization: Bearer <token>`).
-- `GET /api/projects` — Lista proyectos del usuario autenticado.
-- `POST /api/projects` — Crea un proyecto en PostgreSQL.
-- `PUT /api/projects/{project_id}` — Actualiza proyecto del usuario.
-- `DELETE /api/projects/{project_id}` — Elimina proyecto del usuario.
-- `GET /api/niches?region=ES&lang=es` — Nichos populares en YouTube (o Demo sin API Key) + Wikipedia Trending.
-- `GET /api/topics?q=...&region=ES&lang=es&order=viewCount` — Videos Outliers + YouTube Suggest + Reddit + Hacker News.
-- `POST /api/test-youtube-key` — Verifica validez de una YouTube Data API v3 Key.
-
-*(Nota: Las rutas de YouTube aceptan la clave vía header `x-youtube-api-key` desde el frontend o `YOUTUBE_API_KEY` en `.env`.)*
-
----
+Las claves de IA y Google OAuth se reciben por solicitud y no se persisten. El token OAuth del canal se usa solo para esa petición y no se registra.
 
 ## 5. Variables de Entorno y Ejecución
 
-Variables en `.env` (ver `.env.example`):
-- `DATABASE_URL`: Cadena de conexión PostgreSQL (por defecto `postgresql+psycopg://postgres:postgres@localhost:5432/mono_studio`).
-- `JWT_SECRET`: Secreto para firmar tokens JWT (`HS256`).
-- `JWT_EXPIRE_HOURS`: Duración del token en horas (por defecto `168`).
-- `YOUTUBE_API_KEY`: Opcional; también configurable desde la UI en **APIs**.
-- `PORT`: Puerto del backend (`3001`).
+- `PORT`: puerto HTTP (por defecto `3001`).
+- `CORS_ORIGINS`: orígenes permitidos, separados por comas (`*` por defecto).
+- `YOUTUBE_API_KEY`: opcional; también puede enviarse por header o payload según endpoint.
 
-Comandos clave:
-```bash
-# 1. Instalar dependencias Python (si se actualizó requirements.txt)
-backend\.venv\Scripts\pip.exe install -r backend\requirements.txt
+Google OAuth para captions usa el scope `https://www.googleapis.com/auth/youtube.force-ssl`. YouTube puede denegar descarga de subtítulos si la identidad no tiene permisos de edición sobre el video. El backend no almacena access/refresh tokens.
 
-# 2. Levantar PostgreSQL local con Docker (opcional)
-docker compose up -d
-
-# 3. Ejecutar Backend FastAPI (3001) + Frontend Vite (5173)
-npm run dev
-
-# 4. Compilar frontend para producción
-npm run build
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python -m unittest discover -s tests
+uvicorn main:app --reload --port 3001
 ```
 
 ---
 
 ## 6. Registro de Cambios (Changelog)
+
+### [2026-11-30] — Estudio de canal, grounding y prevención de ideas repetidas
+- **Análisis del canal**: `/api/channel-context` y `/api/youtube/my-channel-context` incluyen todos los metadatos públicos recuperables, una muestra de comentarios de hasta 100 videos y cobertura explícita. OAuth intenta descargar subtítulos de hasta 20 videos representativos cuando la cuenta tiene permisos; el scope usado es `youtube.force-ssl`.
+- **RAG**: el prompt selecciona títulos, comentarios y fragmentos de subtítulos pertinentes a la consulta. Indica límites de las muestras y no permite inferir hechos fuera de los datos proporcionados.
+- **Ideas originales**: se comparan título, enfoque y palabras clave propuestas con los títulos ya publicados; se descartan variaciones de nombre del mismo juego/franquicia, incluyendo alias comunes como `CoD`/`Call of Duty`.
+- **Intención**: las solicitudes explícitas de ideas fuerzan `mode: research`; el backend rechaza una respuesta conversacional fuera de modo aunque el modelo la genere.
+- **Pruebas**: se añadieron tests para análisis de canal, OAuth, comentarios/subtítulos, forzado de investigación y filtrado de temas repetidos.
 
 ### [2026-11-30] — Versión 1.7.1: Asistente, NVIDIA NIM y corrección de Gemini
 - **Sincronizado**: Versión actual del backend raíz con `POST /api/channel-context`, `POST /api/ai-intent`, contexto de canal y análisis personalizado por petición del creador.
@@ -172,6 +127,7 @@ npm run build
 
 ## 7. Notas para Futuras IAs / Desarrolladores
 
-1. **Mantener la estética**: Cualquier nuevo componente debe respetar estrictamente la paleta blanco/negro (`var(--bg)`, `var(--fg)`, `var(--border)`, `var(--invert-bg)`), bordes de `1px` y tipografía `Inter` / `JetBrains Mono` sin colores saturados ni sombras difuminadas.
-2. **Backend activo**: El backend oficial del proyecto es `backend/` (FastAPI). La carpeta `server/` es legado de la v1.0.0 y no se ejecuta con `npm run dev`.
-3. **Actualización de este archivo**: Cada vez que se agreguen endpoints, tablas, variables de entorno o componentes nuevos, actualizar las secciones correspondientes y añadir una entrada en la sección **6. Registro de Cambios**.
+1. Este repositorio es el backend independiente; `main.py` está en la raíz y se inicia con `uvicorn main:app`.
+2. No añadir persistencia de claves de IA ni tokens OAuth. El servicio debe seguir stateless.
+3. Las ideas sugeridas deben contrastarse con el historial publicado; si las únicas opciones repiten un tema, devolver cero oportunidades en vez de renombrarlas.
+4. Al añadir endpoints, variables de entorno o límites de muestreo, actualizar las secciones correspondientes y el changelog.
