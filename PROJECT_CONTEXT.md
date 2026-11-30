@@ -117,6 +117,12 @@ npm run build
 
 ## 6. Registro de Cambios (Changelog)
 
+### [2026-11-30] — Versión 1.7.1: Asistente, NVIDIA NIM y corrección de Gemini
+- **Sincronizado**: Versión actual del backend raíz con `POST /api/channel-context`, `POST /api/ai-intent`, contexto de canal y análisis personalizado por petición del creador.
+- **Añadido**: NVIDIA NIM como proveedor OpenAI-compatible y pruebas unitarias para las respuestas de Gemini.
+- **Corregido**: Gemini ya no recibe límites pequeños de tokens compartidos con el razonamiento; se configura `thinkingLevel`, se reintentan errores temporales (`408`, `429`, `5xx`) y se devuelven mensajes claros ante `503 UNAVAILABLE`, respuestas vacías o JSON truncado.
+- **Verificado**: 5 pruebas unitarias, compilación Python y validación de endpoints sin consumir APIs externas.
+
 ### [2026-11-29] — Versión 1.4.1: Modelos de IA actualizados a los más recientes
 - **Actualizado**: `services/ai_providers.py` — `DEFAULT_MODELS` con los modelos más recientes (nov 2026): OpenAI `gpt-6.2-sol` (serie GPT-6), Anthropic `claude-sonnet-5-5` (generación Claude 5.5), Google `gemini-4-hydrogen` (Gemini 4; `gemini-2.0-flash` ya está apagado y 2.5 se redirige desde el 1-dic-2026), DeepSeek `deepseek-flash` (V4.1; `deepseek-chat` renombrado) y Groq `openai/gpt-oss-120b`.
 - **Nota**: El frontend envía siempre un modelo válido de su catálogo (`src/lib/aiModels.ts`); estos defaults son respaldo si llega vacío o desconocido.

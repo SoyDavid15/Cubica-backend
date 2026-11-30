@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from services.ai_providers import analyze_search_results
+from services.ai_providers import analyze_search_results, analyze_user_intent
 from services.external_apis import (
     fetch_hacker_news_topics,
     fetch_reddit_topics,
@@ -16,6 +16,7 @@ from services.external_apis import (
     fetch_youtube_suggestions,
 )
 from services.youtube import (
+    get_channel_context,
     get_youtube_trending_niches,
     search_youtube_niche_topics,
     verify_youtube_api_key,
@@ -26,7 +27,7 @@ load_dotenv()
 app = FastAPI(
     title="MONO Studio API",
     description="Backend FastAPI stateless para descubrimiento de nichos y temas virales en YouTube (YouTube + Reddit + HN + Wikipedia + modelos de IA). La autenticación y persistencia viven en Supabase.",
-    version="1.4.0",
+    version="1.8.0",
 )
 
 cors_origins_raw = os.getenv("CORS_ORIGINS", "*").strip()
@@ -55,7 +56,7 @@ class TestKeyRequest(BaseModel):
     apiKey: str = ""
 
 
-AiProviderLiteral = Literal["openai", "anthropic", "gemini", "deepseek", "groq"]
+AiProviderLiteral = Literal["openai", "anthropic", "gemini", "deepseek", "groq", "nvidia"]
 
 
 class AiAnalysisRequest(BaseModel):
@@ -66,6 +67,23 @@ class AiAnalysisRequest(BaseModel):
     lang: str = "es"
     region: str = "ES"
     results: dict = Field(default_factory=dict)
+    userGoal: str = Field(default="", max_length=500)
+    channelContext: dict | None = None
+
+
+class AiIntentRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=500)
+    provider: AiProviderLiteral = "openai"
+    apiKey: str = ""
+    model: str = Field(default="", max_length=100)
+    lang: str = "es"
+    region: str = "ES"
+    channelContext: dict | None = None
+
+
+class ChannelContextRequest(BaseModel):
+    channel: str = Field(..., min_length=1, max_length=300)
+    apiKey: str = ""
 
 
 @app.get("/api/health")
@@ -83,8 +101,30 @@ async def health():
             "hacker-news",
             "wikipedia",
             "ai-analysis",
+            "ai-intent",
+            "channel-context",
         ],
     }
+
+
+@app.post("/api/channel-context")
+async def channel_context(payload: ChannelContextRequest):
+    """Analiza un canal de YouTube (URL, @handle o ID) y devuelve contexto de contenido.
+
+    El campo `about` sintetiza descripción + títulos recientes; el asistente
+    conversacional lo usa para dar sugerencias alineadas con el canal.
+    """
+    api_key = (payload.apiKey or "").strip() or (os.getenv("YOUTUBE_API_KEY") or "").strip()
+    if not api_key:
+        raise HTTPException(
+            status_code=400,
+            detail="Configura tu YouTube Data API v3 Key en Ajustes para analizar tu canal.",
+        )
+
+    result = await get_channel_context(payload.channel.strip(), api_key)
+    if result.get("error"):
+        raise HTTPException(status_code=404, detail=result["error"])
+    return result
 
 
 @app.get("/api/niches")
@@ -131,6 +171,8 @@ async def ai_analysis(payload: AiAnalysisRequest):
             payload.region.upper(),
             payload.lang.lower(),
             payload.results,
+            payload.userGoal,
+            payload.channelContext,
         )
         return {
             "query": query,
@@ -145,6 +187,44 @@ async def ai_analysis(payload: AiAnalysisRequest):
         raise HTTPException(
             status_code=502,
             detail=f"Error inesperado analizando resultados con IA: {exc}",
+        )
+
+
+@app.post("/api/ai-intent")
+async def ai_intent(payload: AiIntentRequest):
+    """Interpreta el mensaje conversacional del creador y genera consultas cortas para YouTube."""
+    message = payload.message.strip()
+    if not message:
+        raise HTTPException(status_code=400, detail='El campo "message" es obligatorio.')
+
+    api_key = payload.apiKey.strip()
+    if not api_key:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Configura tu clave de IA ({payload.provider}) en Ajustes → Modelos de IA.",
+        )
+
+    try:
+        intent, model = await analyze_user_intent(
+            payload.provider,
+            api_key,
+            payload.model,
+            message,
+            payload.region.upper(),
+            payload.lang.lower(),
+            payload.channelContext,
+        )
+        return {
+            "provider": payload.provider,
+            "model": model,
+            **intent,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=502,
+            detail=f"Error inesperado interpretando tu petición con IA: {exc}",
         )
 
 

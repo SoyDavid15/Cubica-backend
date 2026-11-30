@@ -513,3 +513,165 @@ async def verify_youtube_api_key(api_key: str) -> tuple[bool, int, str]:
         if res.status_code == 200:
             return True, 200, "Conexión verificada con YouTube Data API v3."
         return False, res.status_code, f"Error {res.status_code}: {res.text[:140]}"
+
+
+# ── Contexto de canal para el asistente conversacional ──────────────────
+
+_YT_CHANNEL_ID_RE = re.compile(r"^UC[\w-]{22}$")
+_YT_URL_RE = re.compile(r"youtube\.com/([\w./@%=-]+)", re.IGNORECASE)
+
+
+def _parse_channel_identifier(raw: str) -> tuple[str, str]:
+    """Clasifica un identificador de canal: 'id' | 'handle' | 'username' | 'custom'."""
+    value = (raw or "").strip()
+    if not value:
+        return "empty", ""
+
+    m = _YT_URL_RE.search(value)
+    if m:
+        parts = [p for p in m.group(1).split("/") if p]
+        if parts:
+            head = parts[0]
+            if head.lower() == "channel" and len(parts) > 1:
+                return "id", parts[1]
+            if head.startswith("@"):
+                return "handle", head.lstrip("@")
+            if head.lower() == "user" and len(parts) > 1:
+                return "username", parts[1]
+            if head.lower() == "c" and len(parts) > 1:
+                return "custom", parts[1]
+
+    if value.startswith("@"):
+        return "handle", value.lstrip("@")
+
+    if _YT_CHANNEL_ID_RE.match(value):
+        return "id", value
+
+    # Nombre plano: se probará como handle y luego como usuario.
+    return "handle", value
+
+
+async def _resolve_channel(client: httpx.AsyncClient, kind: str, value: str, api_key: str) -> dict[str, Any] | None:
+    """Resuelve un canal por varios criterios, con fallback a búsqueda."""
+    attempts: list[tuple[str, str]] = []
+    if kind == "id":
+        attempts.append(("id", value))
+    elif kind == "handle":
+        attempts.extend([("forHandle", f"@{value}"), ("forHandle", value), ("forUsername", value)])
+    elif kind == "username":
+        attempts.extend([("forUsername", value), ("forHandle", f"@{value}")])
+    elif kind == "custom":
+        attempts.extend([("forHandle", f"@{value}"), ("forUsername", value)])
+
+    for param, val in attempts:
+        url = (
+            "https://www.googleapis.com/youtube/v3/channels"
+            f"?part=snippet,statistics,contentDetails&{param}={quote(val)}&key={quote(api_key)}"
+        )
+        res = await client.get(url)
+        if res.status_code != 200:
+            continue
+        items = res.json().get("items", [])
+        if items:
+            return items[0]
+
+    # Último recurso: búsqueda por nombre.
+    search_url = (
+        "https://www.googleapis.com/youtube/v3/search"
+        f"?part=snippet&type=channel&q={quote(value)}&maxResults=1&key={quote(api_key)}"
+    )
+    res = await client.get(search_url)
+    if res.status_code == 200:
+        found = res.json().get("items", [])
+        if found:
+            channel_id = found[0].get("snippet", {}).get("channelId") or found[0].get("id", {}).get("channelId")
+            if channel_id:
+                url = (
+                    "https://www.googleapis.com/youtube/v3/channels"
+                    f"?part=snippet,statistics,contentDetails&id={channel_id}&key={quote(api_key)}"
+                )
+                detail = await client.get(url)
+                if detail.status_code == 200:
+                    items = detail.json().get("items", [])
+                    if items:
+                        return items[0]
+    return None
+
+
+async def get_channel_context(identifier: str, api_key: str | None = None) -> dict[str, Any]:
+    """Analiza un canal (URL, @handle o ID) y devuelve contexto de contenido.
+
+    El campo `about` sintetiza descripción + títulos recientes para que el
+    asistente y los modelos de IA dispongan de material del canal.
+    """
+    kind, value = _parse_channel_identifier(identifier)
+    if kind == "empty":
+        return {"error": "Indica la URL, el @handle o el ID del canal."}
+    if not api_key:
+        return {"error": "Configura tu YouTube Data API v3 Key en APIs para analizar tu canal."}
+
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+            channel = await _resolve_channel(client, kind, value, api_key)
+            if not channel:
+                return {"error": f"No encontré el canal “{identifier}”. Revisa la URL o el handle."}
+
+            snippet = channel.get("snippet", {})
+            stats = channel.get("statistics", {})
+            uploads = (
+                channel.get("contentDetails", {})
+                .get("relatedPlaylists", {})
+                .get("uploads", "")
+            )
+
+            recent: list[dict[str, str]] = []
+            if uploads:
+                pl_url = (
+                    "https://www.googleapis.com/youtube/v3/playlistItems"
+                    f"?part=snippet&playlistId={uploads}&maxResults=10&key={quote(api_key)}"
+                )
+                pl_res = await client.get(pl_url)
+                if pl_res.status_code == 200:
+                    for it in pl_res.json().get("items", []):
+                        s = it.get("snippet", {})
+                        title = s.get("title", "")
+                        if title:
+                            recent.append(
+                                {
+                                    "title": title,
+                                    "publishedAt": s.get("publishedAt", ""),
+                                }
+                            )
+
+            title = snippet.get("title", "Canal")
+            description = (snippet.get("description") or "").strip()
+            about_parts: list[str] = []
+            if description:
+                about_parts.append(description[:300])
+            if recent:
+                about_parts.append(
+                    "Temas recientes del canal: " + " | ".join(v["title"] for v in recent[:8])
+                )
+            about = " ".join(about_parts) or f"Canal de YouTube: {title}."
+
+            try:
+                subscribers = int(stats.get("subscriberCount", 0))
+            except (TypeError, ValueError):
+                subscribers = 0
+            try:
+                video_count = int(stats.get("videoCount", 0))
+            except (TypeError, ValueError):
+                video_count = 0
+
+            return {
+                "channelId": channel.get("id", ""),
+                "title": title,
+                "handle": snippet.get("customUrl"),
+                "description": description[:500],
+                "subscriberCount": subscribers,
+                "videoCount": video_count,
+                "recentVideos": recent,
+                "about": about,
+            }
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"Error analizando el canal: {exc}"}
