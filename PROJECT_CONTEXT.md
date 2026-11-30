@@ -70,6 +70,7 @@ uvicorn main:app --reload --port 3001
 - **RAG**: el prompt selecciona títulos, comentarios y fragmentos de subtítulos pertinentes a la consulta. Indica límites de las muestras y no permite inferir hechos fuera de los datos proporcionados.
 - **Ideas originales**: se comparan título, enfoque y palabras clave propuestas con los títulos ya publicados; se descartan variaciones de nombre del mismo juego/franquicia, incluyendo alias comunes como `CoD`/`Call of Duty`.
 - **Intención**: las solicitudes explícitas de ideas fuerzan `mode: research`; el backend rechaza una respuesta conversacional fuera de modo aunque el modelo la genere.
+- **Contexto conversacional**: «Hola» se responde localmente, sin enviar contexto de canal al proveedor. Las preguntas generales tampoco incluyen el corpus del canal; solo las solicitudes sobre el canal o de nuevas ideas reciben contexto RAG.
 - **Pruebas**: se añadieron tests para análisis de canal, OAuth, comentarios/subtítulos, forzado de investigación y filtrado de temas repetidos.
 
 ### [2026-11-30] — Versión 1.7.1: Asistente, NVIDIA NIM y corrección de Gemini

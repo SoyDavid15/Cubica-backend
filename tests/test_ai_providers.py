@@ -306,8 +306,53 @@ class UserIntentTests(unittest.IsolatedAsyncioTestCase):
         prompt = provider_call.await_args.args[3]
         self.assertNotIn("HISTORIAL RECIENTE", prompt)
         self.assertNotIn("Hablemos de YouTube", prompt)
-        self.assertIn("Mi canal", prompt)
+        self.assertNotIn("Mi canal", prompt)
         self.assertEqual(provider_call.await_args.kwargs["max_tokens"], 1600)
+
+    async def test_greeting_is_answered_without_ai_or_channel_context(self):
+        provider_call = AsyncMock()
+
+        with patch.object(ai_providers, "_call_provider", provider_call):
+            intent, model = await ai_providers.analyze_user_intent(
+                "nvidia",
+                "test-key",
+                "nemotron",
+                "Hola",
+                "ES",
+                "es",
+                {
+                    "kind": "channel",
+                    "title": "Mi canal",
+                    "about": "Billie Bust Up",
+                },
+            )
+
+        self.assertEqual(intent["mode"], "conversation")
+        self.assertEqual(intent["response"], "¡Hola! ¿En qué puedo ayudarte?")
+        self.assertEqual(model, "nemotron")
+        provider_call.assert_not_awaited()
+
+    async def test_channel_question_still_receives_channel_context(self):
+        provider_call = AsyncMock(
+            return_value=(
+                '{"mode":"conversation","response":"Tus videos recientes...",'
+                '"intentSummary":"","searchQueries":[]}',
+                "nemotron",
+            )
+        )
+
+        with patch.object(ai_providers, "_call_provider", provider_call):
+            await ai_providers.analyze_user_intent(
+                "nvidia",
+                "test-key",
+                "nemotron",
+                "¿Qué videos de mi canal tienen más vistas?",
+                "ES",
+                "es",
+                {"kind": "channel", "title": "Mi canal", "about": "Datos del canal"},
+            )
+
+        self.assertIn("Mi canal", provider_call.await_args.args[3])
 
     async def test_explicit_follow_up_uses_history_but_repetition_complaint_does_not(self):
         response_json = (
