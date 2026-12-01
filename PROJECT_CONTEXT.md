@@ -38,6 +38,7 @@ Este repositorio contiene el backend stateless de MONO STUDIO. FastAPI agrega se
 - `GET /api/niches?region=ES&lang=es` — nichos populares de YouTube y tendencias de Wikipedia.
 - `GET /api/topics?q=...&region=ES&lang=es&order=viewCount` — outliers, sugerencias de YouTube, Reddit y Hacker News.
 - `POST /api/ai-intent` — responde preguntas conversacionales o crea consultas de investigación; las solicitudes claras de ideas se fuerzan a modo investigación.
+- `POST /api/ai-script` — genera un guion estructurado y adaptado a YouTube o TikTok; usa contexto del canal cuando está disponible y pide aclaración si falta el tema.
 - `POST /api/ai-analysis` — analiza resultados reales, grounding del canal y exclusión de temas ya publicados.
 - `POST /api/channel-context` — metadatos públicos completos recuperables y muestra limitada de comentarios del canal indicado.
 - `POST /api/youtube/my-channel-context` — análisis del canal OAuth, comentarios y hasta 20 videos con intentos de recuperar subtítulos.
@@ -64,6 +65,12 @@ uvicorn main:app --reload --port 3001
 ---
 
 ## 6. Registro de Cambios (Changelog)
+
+### [2026-11-30] — Generación de guiones para YouTube y TikTok
+- **Añadido**: `POST /api/ai-script` devuelve hook, título, secciones de narración y notas visuales con validación estructurada.
+- **Formato**: El prompt adapta duración y ritmo a YouTube o TikTok; prohíbe inventar hechos y pide aclaración si falta un tema inequívoco.
+- **RAG**: Puede adaptar el estilo al contexto del canal sin imponerlo a temas no relacionados ni repetir videos publicados.
+- **Pruebas**: Se cubren formato TikTok, aclaración ante tema ausente y validación de duración.
 
 ### [2026-11-30] — Estudio de canal, grounding y prevención de ideas repetidas
 - **Análisis del canal**: `/api/channel-context` y `/api/youtube/my-channel-context` incluyen todos los metadatos públicos recuperables, una muestra de comentarios de hasta 100 videos y cobertura explícita. OAuth intenta descargar subtítulos de hasta 20 videos representativos cuando la cuenta tiene permisos; el scope usado es `youtube.force-ssl`.

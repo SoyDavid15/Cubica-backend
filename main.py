@@ -8,7 +8,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from services.ai_providers import analyze_search_results, analyze_user_intent
+from services.ai_providers import (
+    analyze_search_results,
+    analyze_user_intent,
+    generate_video_script,
+)
 from services.external_apis import (
     fetch_hacker_news_topics,
     fetch_reddit_topics,
@@ -89,6 +93,17 @@ class AiIntentRequest(BaseModel):
     forceResearch: bool = False
 
 
+class AiScriptRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=500)
+    platform: Literal["youtube", "tiktok"] = "youtube"
+    provider: AiProviderLiteral = "openai"
+    apiKey: str = ""
+    model: str = Field(default="", max_length=100)
+    lang: str = "es"
+    channelContext: dict | None = None
+    history: list[AiChatHistoryMessage] = Field(default_factory=list, max_length=12)
+
+
 class ChannelContextRequest(BaseModel):
     channel: str = Field(..., min_length=1, max_length=300)
     apiKey: str = ""
@@ -115,6 +130,7 @@ async def health():
             "wikipedia",
             "ai-analysis",
             "ai-intent",
+            "ai-script",
             "channel-context",
             "connected-channel-context",
         ],
@@ -257,6 +273,45 @@ async def ai_intent(payload: AiIntentRequest):
         raise HTTPException(
             status_code=502,
             detail=f"Error inesperado interpretando tu petición con IA: {exc}",
+        )
+
+
+@app.post("/api/ai-script")
+async def ai_script(payload: AiScriptRequest):
+    message = payload.message.strip()
+    if not message:
+        raise HTTPException(status_code=400, detail='El campo "message" es obligatorio.')
+
+    api_key = payload.apiKey.strip()
+    if not api_key:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Configura tu clave de IA ({payload.provider}) en Ajustes → Modelos de IA.",
+        )
+
+    try:
+        script, model = await generate_video_script(
+            payload.provider,
+            api_key,
+            payload.model,
+            message,
+            payload.platform,
+            payload.lang.lower(),
+            payload.channelContext,
+            [item.model_dump() for item in payload.history],
+        )
+        return {
+            "provider": payload.provider,
+            "model": model,
+            "platform": payload.platform,
+            **script,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=502,
+            detail=f"Error inesperado generando el guion: {exc}",
         )
 
 

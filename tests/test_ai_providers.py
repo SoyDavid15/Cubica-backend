@@ -518,5 +518,72 @@ class NvidiaProviderTests(unittest.IsolatedAsyncioTestCase):
             )
 
 
+class VideoScriptTests(unittest.IsolatedAsyncioTestCase):
+    async def test_tiktok_script_uses_short_form_instructions_and_validates_output(self):
+        response_json = (
+            '{"ready":true,"clarifyingQuestion":"","title":"El secreto de este juego",'
+            '"hook":"Este juego esconde algo que casi nadie ha visto.",'
+            '"segments":[{"section":"Gancho","narration":"Mira este detalle.",'
+            '"visualNotes":"Acercamiento rapido."},{"section":"Revelacion",'
+            '"narration":"La pista estaba frente a nosotros.",'
+            '"visualNotes":"Mostrar la escena."}],"callToAction":"Cual otro detalle viste?",'
+            '"targetDurationSeconds":55}'
+        )
+        provider_call = AsyncMock(return_value=(response_json, "gemini-4-hydrogen"))
+
+        with patch.object(ai_providers, "_call_provider", provider_call):
+            script, model = await ai_providers.generate_video_script(
+                "gemini",
+                "test-key",
+                "gemini-4-hydrogen",
+                "Hazme un guion sobre los secretos de Hollow Knight",
+                "tiktok",
+                "es",
+            )
+
+        prompt = provider_call.await_args.args[3]
+        self.assertIn("PLATAFORMA ELEGIDA: TIKTOK", prompt)
+        self.assertIn("45-60 segundos", prompt)
+        self.assertNotIn("Formato YouTube de video largo", prompt)
+        self.assertTrue(script["ready"])
+        self.assertEqual(script["targetDurationSeconds"], 55)
+        self.assertEqual(model, "gemini-4-hydrogen")
+
+    async def test_script_without_a_topic_returns_a_clarifying_question(self):
+        response_json = (
+            '{"ready":false,"clarifyingQuestion":"Sobre que tema quieres el guion?",'
+            '"title":"","hook":"","segments":[],"callToAction":"","targetDurationSeconds":0}'
+        )
+
+        with patch.object(
+            ai_providers,
+            "_call_provider",
+            AsyncMock(return_value=(response_json, "gpt-4.1")),
+        ):
+            script, _ = await ai_providers.generate_video_script(
+                "openai", "test-key", "gpt-4.1", "Hazme un guion", "youtube", "es"
+            )
+
+        self.assertFalse(script["ready"])
+        self.assertEqual(script["clarifyingQuestion"], "Sobre que tema quieres el guion?")
+        self.assertEqual(script["segments"], [])
+
+    def test_script_normalizer_rejects_invalid_duration(self):
+        with self.assertRaisesRegex(ValueError, "objetivo del guion"):
+            ai_providers.normalize_video_script(
+                {
+                    "ready": True,
+                    "title": "Un titulo",
+                    "hook": "Una apertura suficientemente clara.",
+                    "segments": [
+                        {"section": "Inicio", "narration": "Texto.", "visualNotes": ""},
+                        {"section": "Cierre", "narration": "Final.", "visualNotes": ""},
+                    ],
+                    "callToAction": "Comenta.",
+                    "targetDurationSeconds": 0,
+                }
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
